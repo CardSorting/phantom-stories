@@ -1,5 +1,6 @@
 export interface StoryPage {
   pageNumber: number;
+  slideTitle?: string;
   narration: string;
   imagePrompt: string;
   imageData?: string; // base64

@@ -41,31 +41,57 @@ export const generateStoryStructure = async (essay: string): Promise<Story> => {
         items: {
           type: Type.OBJECT,
           properties: {
-            narration: { type: Type.STRING, description: "The story text for this page (2-3 sentences max)." },
-            imagePrompt: { type: Type.STRING, description: "A detailed visual description of the scene for an illustrator. Focus on mood, lighting, and characters." }
+            slideTitle: { type: Type.STRING, description: "A short, symbolic title for this slide." },
+            narration: { type: Type.STRING, description: "1-2 sentence narration for this beat." },
+            imagePrompt: { type: Type.STRING, description: "A detailed visual description for a symbolic illustration. Focus on metaphor, mood, and theme." }
           },
-          required: ["narration", "imagePrompt"]
+          required: ["slideTitle", "narration", "imagePrompt"]
         }
       }
     },
     required: ["title", "pages"]
   };
 
-  const prompt = `
-    You are a master storyteller and children's book editor. 
-    Transform the following essay into a visually evocative storybook. 
-    Break the essay down into 5 to 8 distinct scenes (pages).
-    For each page, write a short, engaging narration suitable for a general audience, maintaining the core message of the essay but simplifying the language for storytelling.
-    Also provide a highly detailed, artistic image prompt for each page that captures the essence of the narration.
-    
-    Essay:
-    "${essay}"
+  const systemInstruction = `
+You are operating in PhANTOM STORIES MODE.
+Your job is NOT to preserve physical continuity, identity, or world-state.
+You are an interpretive narrative illustrator, not a simulator.
+
+Rules:
+• Time continuity does NOT matter.
+• Visual consistency does NOT matter.
+• Each slide is a symbolic interpretation, not a literal continuation.
+• You may freely reinterpret characters, settings, and imagery per slide.
+• You must preserve narrative meaning and emotional arc, not geometry or identity.
+• Treat each slide as a dream-like visual response to the text at that moment.
+
+When given an essay or long text:
+• Break it into a sequence of narrative beats.
+• For each beat, generate: 
+• A short slide title
+• A 1–2 sentence narration
+• A visual description prompt for an image that symbolically matches the beat.
+• Do NOT attempt world-state preservation between slides.
+• Do NOT attempt character consistency between slides unless explicitly asked.
+This is interpretive storytelling, not physical simulation.
+
+Image generation guidelines:
+• Each image is a standalone symbolic illustration.
+• Do NOT attempt matching poses, faces, environments, or camera angles between slides.
+• Prioritize metaphor, mood, and theme over realism.
+• Visual drift is a feature, not a bug.
+  `;
+
+  const userPrompt = `
+Turn the following essay into Phantom Stories slides:
+"${essay}"
   `;
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-preview',
-    contents: prompt,
+    contents: userPrompt,
     config: {
+      systemInstruction: systemInstruction,
       responseMimeType: "application/json",
       responseSchema: schema,
       // High thinking budget for better narrative structure
@@ -98,7 +124,8 @@ export const generatePageImage = async (imagePrompt: string): Promise<string> =>
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
   // Enforce a specific artistic style in the prompt
-  const enhancedPrompt = `A high-quality, digital painting style illustration. Whimsical, warm lighting, detailed texture. ${imagePrompt}`;
+  // Updated to match the "Phantom Stories" dream-like vibe
+  const enhancedPrompt = `A symbolic, dream-like digital painting. High quality, detailed texture. ${imagePrompt}`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-image-preview',

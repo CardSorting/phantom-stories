@@ -60,6 +60,11 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
         {/* Right Side: Text */}
         <div className="w-full md:w-1/2 p-8 md:p-16 flex flex-col justify-center bg-[#fffcf5]">
           <div className="flex-1 flex flex-col justify-center">
+            {currentPage.slideTitle && (
+              <h3 className="font-serif text-2xl text-stone-600 mb-6 italic border-b border-stone-200 pb-2 inline-block">
+                {currentPage.slideTitle}
+              </h3>
+            )}
             <p className="font-serif text-xl md:text-2xl leading-relaxed text-stone-800 drop-shadow-sm first-letter:text-5xl first-letter:font-serif first-letter:font-bold first-letter:text-indigo-600 first-letter:mr-2 first-letter:float-left">
               {currentPage.narration}
             </p>
