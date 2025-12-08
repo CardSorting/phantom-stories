@@ -1,0 +1,21 @@
+export interface StoryPage {
+  pageNumber: number;
+  narration: string;
+  imagePrompt: string;
+  imageData?: string; // base64
+  isLoadingImage?: boolean;
+}
+
+export interface Story {
+  title: string;
+  pages: StoryPage[];
+}
+
+export enum AppState {
+  API_KEY_SELECT = 'API_KEY_SELECT',
+  INPUT = 'INPUT',
+  PROCESSING_TEXT = 'PROCESSING_TEXT',
+  PROCESSING_IMAGES = 'PROCESSING_IMAGES',
+  VIEWING = 'VIEWING',
+  ERROR = 'ERROR'
+}
