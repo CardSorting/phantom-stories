@@ -5,11 +5,14 @@ export interface StoryPage {
   imagePrompt: string;
   imageData?: string; // base64
   isLoadingImage?: boolean;
+  startTime?: number; // timestamp in seconds for audio sync
 }
 
 export interface Story {
+  id?: string;
   title: string;
   pages: StoryPage[];
+  audioId?: string; // Reference to IndexedDB key
 }
 
 export enum AppState {

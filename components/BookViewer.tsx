@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Story, StoryPage } from '../types';
+import { Story } from '../types';
 import { Button } from './Button';
+import { useAudioSync } from '../hooks/useAudioSync';
 
 interface BookViewerProps {
   story: Story;
@@ -9,15 +10,35 @@ interface BookViewerProps {
 
 export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
+  
+  // Use custom hook for audio logic
+  const { 
+    audioRef, 
+    audioUrl, 
+    isSyncEnabled, 
+    setIsSyncEnabled, 
+    syncAudioToPage 
+  } = useAudioSync(story, currentPageIndex, setCurrentPageIndex);
+
   const currentPage = story.pages[currentPageIndex];
   const totalPages = story.pages.length;
 
   const goToNext = () => {
-    if (currentPageIndex < totalPages - 1) setCurrentPageIndex(p => p + 1);
+    if (currentPageIndex < totalPages - 1) {
+      const nextIndex = currentPageIndex + 1;
+      setCurrentPageIndex(nextIndex);
+      // Trigger sync logic if enabled
+      syncAudioToPage(nextIndex);
+    }
   };
 
   const goToPrev = () => {
-    if (currentPageIndex > 0) setCurrentPageIndex(p => p - 1);
+    if (currentPageIndex > 0) {
+      const prevIndex = currentPageIndex - 1;
+      setCurrentPageIndex(prevIndex);
+      // Trigger sync logic if enabled
+      syncAudioToPage(prevIndex);
+    }
   };
 
   return (
@@ -57,8 +78,8 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
           </div>
         </div>
 
-        {/* Right Side: Text */}
-        <div className="w-full md:w-1/2 p-8 md:p-16 flex flex-col justify-center bg-[#fffcf5]">
+        {/* Right Side: Text & Controls */}
+        <div className="w-full md:w-1/2 p-8 md:p-16 flex flex-col justify-between bg-[#fffcf5]">
           <div className="flex-1 flex flex-col justify-center">
             {currentPage.slideTitle && (
               <h3 className="font-serif text-2xl text-stone-600 mb-6 italic border-b border-stone-200 pb-2 inline-block">
@@ -69,6 +90,48 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
               {currentPage.narration}
             </p>
           </div>
+
+          {/* Audio Player (If Available) */}
+          {audioUrl && (
+            <div className="mt-8 p-4 bg-indigo-50 rounded-xl border border-indigo-100 shadow-inner">
+               <div className="flex items-center justify-between mb-3">
+                 <div className="flex items-center gap-2">
+                   <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">Audio Essay</span>
+                   {currentPage.startTime !== undefined && (
+                     <span className="text-[10px] bg-indigo-200 text-indigo-800 px-1.5 py-0.5 rounded-full">
+                       {Math.floor(currentPage.startTime / 60)}:{(currentPage.startTime % 60).toFixed(0).padStart(2, '0')}
+                     </span>
+                   )}
+                 </div>
+                 
+                 <div className="flex items-center gap-2">
+                   <label className="text-xs text-indigo-700 font-medium cursor-pointer select-none flex items-center gap-1.5">
+                     <span>Sync</span>
+                     <div 
+                       className={`w-8 h-4 rounded-full p-0.5 transition-colors duration-200 ${isSyncEnabled ? 'bg-indigo-600' : 'bg-stone-300'}`}
+                       onClick={() => setIsSyncEnabled(!isSyncEnabled)}
+                     >
+                       <div className={`w-3 h-3 bg-white rounded-full shadow-sm transform transition-transform duration-200 ${isSyncEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                     </div>
+                   </label>
+                 </div>
+               </div>
+               
+               <audio 
+                 ref={audioRef} 
+                 src={audioUrl} 
+                 controls 
+                 className="w-full h-8 accent-indigo-600" 
+                 controlsList="nodownload"
+               />
+               
+               {isSyncEnabled && (
+                 <p className="text-[10px] text-center text-indigo-400 mt-2">
+                   Auto-turn enabled • Navigation seeks audio
+                 </p>
+               )}
+            </div>
+          )}
           
           <div className="flex items-center justify-between mt-8 pt-8 border-t border-stone-200/50">
              <div className="hidden md:block text-stone-400 font-serif italic">

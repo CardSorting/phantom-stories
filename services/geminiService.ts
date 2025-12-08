@@ -1,5 +1,61 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { Story, StoryPage } from "../types";
+import { Story } from "../types";
+
+// --- CONSTANTS & CONFIGURATION ---
+
+const STORY_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING, description: "A catchy title for the storybook." },
+    pages: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          slideTitle: { type: Type.STRING, description: "A short, symbolic title for this slide." },
+          narration: { type: Type.STRING, description: "1-2 sentence narration for this beat." },
+          imagePrompt: { type: Type.STRING, description: "A detailed visual description for a symbolic illustration. Focus on metaphor, mood, and theme." },
+          startTime: { type: Type.NUMBER, description: "If audio input is provided, the approximate start time in seconds for this beat. Optional for text input." }
+        },
+        required: ["slideTitle", "narration", "imagePrompt"]
+      }
+    }
+  },
+  required: ["title", "pages"]
+};
+
+const PHANTOM_STORIES_SYSTEM_INSTRUCTION = `
+You are operating in PhANTOM STORIES MODE.
+Your job is NOT to preserve physical continuity, identity, or world-state.
+You are an interpretive narrative illustrator, not a simulator.
+
+Rules:
+• Time continuity does NOT matter.
+• Visual consistency does NOT matter.
+• Each slide is a symbolic interpretation, not a literal continuation.
+• You may freely reinterpret characters, settings, and imagery per slide.
+• You must preserve narrative meaning and emotional arc, not geometry or identity.
+• Treat each slide as a dream-like visual response to the text at that moment.
+
+When given an essay or long text (or audio transcript):
+• Break it into a sequence of narrative beats.
+• For each beat, generate: 
+• A short slide title
+• A 1–2 sentence narration
+• A visual description prompt for an image that symbolically matches the beat.
+• If analyzing AUDIO: Provide an approximate 'startTime' (in seconds) for when this beat begins in the audio file.
+• Do NOT attempt world-state preservation between slides.
+• Do NOT attempt character consistency between slides unless explicitly asked.
+This is interpretive storytelling, not physical simulation.
+
+Image generation guidelines:
+• Each image is a standalone symbolic illustration.
+• Do NOT attempt matching poses, faces, environments, or camera angles between slides.
+• Prioritize metaphor, mood, and theme over realism.
+• Visual drift is a feature, not a bug.
+`;
+
+// --- API HELPERS ---
 
 /**
  * Checks if the user has selected an API key via AI Studio.
@@ -25,62 +81,11 @@ export const openApiKeySelection = async (): Promise<void> => {
 };
 
 /**
- * Generates the story structure (text breakdown and image prompts) from the essay.
+ * Generates the story structure (text breakdown and image prompts) from the essay text.
  * Uses 'gemini-3-pro-preview' for complex text reasoning.
  */
 export const generateStoryStructure = async (essay: string): Promise<Story> => {
-  // Always create a new instance to pick up the latest selected key
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
-  const schema: Schema = {
-    type: Type.OBJECT,
-    properties: {
-      title: { type: Type.STRING, description: "A catchy title for the storybook." },
-      pages: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            slideTitle: { type: Type.STRING, description: "A short, symbolic title for this slide." },
-            narration: { type: Type.STRING, description: "1-2 sentence narration for this beat." },
-            imagePrompt: { type: Type.STRING, description: "A detailed visual description for a symbolic illustration. Focus on metaphor, mood, and theme." }
-          },
-          required: ["slideTitle", "narration", "imagePrompt"]
-        }
-      }
-    },
-    required: ["title", "pages"]
-  };
-
-  const systemInstruction = `
-You are operating in PhANTOM STORIES MODE.
-Your job is NOT to preserve physical continuity, identity, or world-state.
-You are an interpretive narrative illustrator, not a simulator.
-
-Rules:
-• Time continuity does NOT matter.
-• Visual consistency does NOT matter.
-• Each slide is a symbolic interpretation, not a literal continuation.
-• You may freely reinterpret characters, settings, and imagery per slide.
-• You must preserve narrative meaning and emotional arc, not geometry or identity.
-• Treat each slide as a dream-like visual response to the text at that moment.
-
-When given an essay or long text:
-• Break it into a sequence of narrative beats.
-• For each beat, generate: 
-• A short slide title
-• A 1–2 sentence narration
-• A visual description prompt for an image that symbolically matches the beat.
-• Do NOT attempt world-state preservation between slides.
-• Do NOT attempt character consistency between slides unless explicitly asked.
-This is interpretive storytelling, not physical simulation.
-
-Image generation guidelines:
-• Each image is a standalone symbolic illustration.
-• Do NOT attempt matching poses, faces, environments, or camera angles between slides.
-• Prioritize metaphor, mood, and theme over realism.
-• Visual drift is a feature, not a bug.
-  `;
 
   const userPrompt = `
 Turn the following essay into Phantom Stories slides:
@@ -91,15 +96,55 @@ Turn the following essay into Phantom Stories slides:
     model: 'gemini-3-pro-preview',
     contents: userPrompt,
     config: {
-      systemInstruction: systemInstruction,
+      systemInstruction: PHANTOM_STORIES_SYSTEM_INSTRUCTION,
       responseMimeType: "application/json",
-      responseSchema: schema,
-      // High thinking budget for better narrative structure
+      responseSchema: STORY_SCHEMA,
       thinkingConfig: { thinkingBudget: 2048 } 
     }
   });
 
-  const text = response.text;
+  return parseStoryResponse(response.text);
+};
+
+/**
+ * Generates the story structure from an audio file.
+ * Uses 'gemini-3-pro-preview' for multimodal reasoning.
+ */
+export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string): Promise<Story> => {
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+  const userPrompt = `
+Turn the following audio essay into Phantom Stories slides. 
+Listen to the audio, extract the narrative beats, and apply the Phantom Stories mode rules.
+Crucial: Estimate the 'startTime' in seconds for each beat so we can sync playback.
+`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-3-pro-preview',
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: mimeType,
+            data: base64Audio
+          }
+        },
+        { text: userPrompt }
+      ]
+    },
+    config: {
+      systemInstruction: PHANTOM_STORIES_SYSTEM_INSTRUCTION,
+      responseMimeType: "application/json",
+      responseSchema: STORY_SCHEMA,
+      thinkingConfig: { thinkingBudget: 2048 }
+    }
+  });
+
+  return parseStoryResponse(response.text);
+};
+
+// Helper to parse the JSON response
+const parseStoryResponse = (text?: string): Story => {
   if (!text) throw new Error("No response from Gemini.");
 
   try {
@@ -124,7 +169,6 @@ export const generatePageImage = async (imagePrompt: string): Promise<string> =>
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
   // Enforce a specific artistic style in the prompt
-  // Updated to match the "Phantom Stories" dream-like vibe
   const enhancedPrompt = `A symbolic, dream-like digital painting. High quality, detailed texture. ${imagePrompt}`;
 
   const response = await ai.models.generateContent({

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AppState, Story } from './types';
-import { checkApiKeySelection, generateStoryStructure, generatePageImage } from './services/geminiService';
+import { checkApiKeySelection, generateStoryStructure, generateStoryStructureFromAudio, generatePageImage } from './services/geminiService';
+import { initDB, saveAudio } from './services/storageService';
 import { ApiSelectionModal } from './components/ApiSelectionModal';
 import { InputSection } from './components/InputSection';
 import { BookViewer } from './components/BookViewer';
@@ -13,10 +14,11 @@ const App: React.FC = () => {
   const [loadingProgress, setLoadingProgress] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
 
-  // Initial check for API Key selection
+  // Initial check for API Key selection and DB init
   useEffect(() => {
     const init = async () => {
       try {
+        await initDB(); // Initialize IndexedDB
         const hasKey = await checkApiKeySelection();
         if (!hasKey) {
           setAppState(AppState.API_KEY_SELECT);
@@ -24,8 +26,8 @@ const App: React.FC = () => {
           setAppState(AppState.INPUT);
         }
       } catch (e) {
-        console.error("Failed to check API key status", e);
-        // Fallback to input if check fails, though generate will likely fail if no key.
+        console.error("Failed to initialize app", e);
+        // Fallback
         setAppState(AppState.INPUT); 
       }
     };
@@ -36,25 +38,40 @@ const App: React.FC = () => {
     setAppState(AppState.INPUT);
   };
 
-  const handleCreateStory = async (essayText: string) => {
+  const handleCreateStory = async (input: { type: 'text' | 'audio'; data: string; mimeType?: string; file?: File }) => {
     setAppState(AppState.PROCESSING_TEXT);
-    setLoadingStatus('Reading your essay...');
+    setLoadingStatus(input.type === 'audio' ? 'Listening to your audio...' : 'Reading your essay...');
     setLoadingProgress(10);
     setError(null);
 
     try {
-      // Step 1: Generate Story Structure (Text)
-      const generatedStory = await generateStoryStructure(essayText);
+      // Step 0: Save Audio if present
+      let audioId: string | undefined;
+      if (input.type === 'audio' && input.file) {
+        audioId = `audio-${Date.now()}`;
+        await saveAudio(audioId, input.file);
+      }
+
+      // Step 1: Generate Story Structure (Text or Audio)
+      let generatedStory: Story;
+      
+      if (input.type === 'audio') {
+         if (!input.mimeType) throw new Error("Audio type missing");
+         generatedStory = await generateStoryStructureFromAudio(input.data, input.mimeType);
+      } else {
+         generatedStory = await generateStoryStructure(input.data);
+      }
+
+      // Attach audio ID to story if it exists
+      if (audioId) {
+        generatedStory.audioId = audioId;
+      }
+
       setStory(generatedStory);
       setLoadingProgress(30);
       setAppState(AppState.PROCESSING_IMAGES);
       
       // Step 2: Generate Images one by one (or in parallel batches)
-      // We will update the story state as images arrive so we can technically start viewing,
-      // but for a smooth "book creation" feel, let's load at least the first image or wait for all.
-      // Given the requirement for "create slides", let's try to generate all to ensure consistency before showing,
-      // or show a progress bar.
-      
       const totalPages = generatedStory.pages.length;
       const pagesWithImages = [...generatedStory.pages];
 
