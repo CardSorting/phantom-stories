@@ -1,5 +1,4 @@
-
-import { StyleCategory } from "../../../types";
+import { StyleCategory } from "../types";
 
 export const digitalCategory: StyleCategory = {
   id: 'digital',

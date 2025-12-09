@@ -1,11 +1,12 @@
-
-import { ArtStyle, StyleCategory } from "../../types";
-import { digitalCategory } from "./categories/digital";
-import { traditionalCategory } from "./categories/traditional";
-import { photographyCategory } from "./categories/photography";
-import { trendyCategory } from "./categories/trendy";
-import { animeCategory } from "./categories/anime";
-import { globalCategory } from "./categories/global";
+import { ArtStyle, StyleCategory } from "./types";
+import { 
+  animeCategory, 
+  trendyCategory, 
+  globalCategory, 
+  digitalCategory, 
+  traditionalCategory, 
+  photographyCategory 
+} from "./categories";
 
 export const STYLE_CATEGORIES: StyleCategory[] = [
   animeCategory,

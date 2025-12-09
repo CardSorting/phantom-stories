@@ -1,5 +1,4 @@
-
-import { StyleCategory } from "../../../types";
+import { StyleCategory } from "../types";
 
 export const photographyCategory: StyleCategory = {
   id: 'photography',
