@@ -1,111 +1,42 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { AppState, Story } from './types';
-import { checkApiKeySelection, generateStoryStructure, generateStoryStructureFromAudio, generatePageImage } from './services/geminiService';
-import { initDB, saveAudio } from './services/storageService';
+
+import React, { useEffect } from 'react';
+import { AppState } from './types';
 import { ApiSelectionModal } from './components/ApiSelectionModal';
 import { InputSection } from './components/InputSection';
 import { BookViewer } from './components/BookViewer';
 import { LoadingState } from './components/LoadingState';
 
-const App: React.FC = () => {
-  const [appState, setAppState] = useState<AppState>(AppState.INPUT);
-  const [story, setStory] = useState<Story | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState<string>('');
-  const [loadingProgress, setLoadingProgress] = useState<number>(0);
-  const [error, setError] = useState<string | null>(null);
+// Hooks
+import { useAppInitialization } from './hooks/useAppInitialization';
+import { useStoryGeneration } from './hooks/useStoryGeneration';
 
-  // Initial check for API Key selection and DB init
+const App: React.FC = () => {
+  const { initialAppState, isInitialized } = useAppInitialization();
+  const { 
+    appState, 
+    setAppState, 
+    story, 
+    loadingStatus, 
+    loadingProgress, 
+    error, 
+    generateStory, 
+    resetStory 
+  } = useStoryGeneration();
+
+  // Sync initial state when init completes
   useEffect(() => {
-    const init = async () => {
-      try {
-        await initDB(); // Initialize IndexedDB
-        const hasKey = await checkApiKeySelection();
-        if (!hasKey) {
-          setAppState(AppState.API_KEY_SELECT);
-        } else {
-          setAppState(AppState.INPUT);
-        }
-      } catch (e) {
-        console.error("Failed to initialize app", e);
-        // Fallback
-        setAppState(AppState.INPUT); 
-      }
-    };
-    init();
-  }, []);
+    if (isInitialized && appState === AppState.INPUT) {
+       setAppState(initialAppState);
+    }
+  }, [isInitialized, initialAppState, setAppState]);
 
   const handleApiKeySuccess = () => {
     setAppState(AppState.INPUT);
   };
 
-  const handleCreateStory = async (input: { type: 'text' | 'audio'; data: string; mimeType?: string; file?: File }) => {
-    setAppState(AppState.PROCESSING_TEXT);
-    setLoadingStatus(input.type === 'audio' ? 'Listening to your audio...' : 'Reading your essay...');
-    setLoadingProgress(10);
-    setError(null);
-
-    try {
-      // Step 0: Save Audio if present
-      let audioId: string | undefined;
-      if (input.type === 'audio' && input.file) {
-        audioId = `audio-${Date.now()}`;
-        await saveAudio(audioId, input.file);
-      }
-
-      // Step 1: Generate Story Structure (Text or Audio)
-      let generatedStory: Story;
-      
-      if (input.type === 'audio') {
-         if (!input.mimeType) throw new Error("Audio type missing");
-         generatedStory = await generateStoryStructureFromAudio(input.data, input.mimeType);
-      } else {
-         generatedStory = await generateStoryStructure(input.data);
-      }
-
-      // Attach audio ID to story if it exists
-      if (audioId) {
-        generatedStory.audioId = audioId;
-      }
-
-      setStory(generatedStory);
-      setLoadingProgress(30);
-      setAppState(AppState.PROCESSING_IMAGES);
-      
-      // Step 2: Generate Images one by one (or in parallel batches)
-      const totalPages = generatedStory.pages.length;
-      const pagesWithImages = [...generatedStory.pages];
-
-      for (let i = 0; i < totalPages; i++) {
-        setLoadingStatus(`Painting illustration for page ${i + 1} of ${totalPages}...`);
-        try {
-          const imageData = await generatePageImage(pagesWithImages[i].imagePrompt);
-          pagesWithImages[i].imageData = imageData;
-        } catch (imgError) {
-          console.error(`Failed to generate image for page ${i + 1}`, imgError);
-          // Don't fail the whole app, just leave image undefined (UI handles this)
-        }
-        
-        // Update progress
-        const progress = 30 + ((i + 1) / totalPages) * 70;
-        setLoadingProgress(progress);
-      }
-
-      setStory({ ...generatedStory, pages: pagesWithImages });
-      setAppState(AppState.VIEWING);
-
-    } catch (e: any) {
-      console.error(e);
-      setError(e.message || "Something went wrong while weaving your story.");
-      setAppState(AppState.ERROR);
-    }
-  };
-
-  const handleReset = () => {
-    setStory(null);
-    setAppState(AppState.INPUT);
-    setError(null);
-    setLoadingProgress(0);
-  };
+  if (!isInitialized) {
+    return <div className="h-screen flex items-center justify-center bg-stone-50"><LoadingState status="Initializing..." /></div>;
+  }
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900 font-sans selection:bg-indigo-100 selection:text-indigo-900">
@@ -132,17 +63,17 @@ const App: React.FC = () => {
 
         {appState === AppState.INPUT && (
           <div className="w-full animate-fade-in-up">
-            <InputSection onSubmit={handleCreateStory} isLoading={false} />
+            <InputSection onSubmit={generateStory} isLoading={false} />
           </div>
         )}
 
-        {(appState === AppState.PROCESSING_TEXT || appState === AppState.PROCESSING_IMAGES) && (
+        {appState === AppState.PROCESSING_TEXT && (
           <LoadingState status={loadingStatus} progress={loadingProgress} />
         )}
 
         {appState === AppState.VIEWING && story && (
           <div className="w-full animate-fade-in">
-            <BookViewer story={story} onReset={handleReset} />
+            <BookViewer story={story} onReset={resetStory} />
           </div>
         )}
 
@@ -156,7 +87,7 @@ const App: React.FC = () => {
             <h3 className="text-xl font-bold text-stone-800 mb-2">Oh no! The ink spilled.</h3>
             <p className="text-stone-600 mb-6">{error}</p>
             <button 
-              onClick={handleReset}
+              onClick={resetStory}
               className="px-6 py-2 bg-stone-800 text-white rounded-lg hover:bg-stone-900 transition-colors"
             >
               Try Again

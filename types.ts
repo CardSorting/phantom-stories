@@ -14,6 +14,7 @@ export interface Story {
   title: string;
   pages: StoryPage[];
   audioId?: string; // Reference to IndexedDB key
+  styleId?: string; // Track which style was used
 }
 
 export enum AppState {
@@ -23,4 +24,20 @@ export enum AppState {
   PROCESSING_IMAGES = 'PROCESSING_IMAGES',
   VIEWING = 'VIEWING',
   ERROR = 'ERROR'
+}
+
+// --- Style System Types ---
+
+export interface ArtStyle {
+  id: string;
+  label: string;
+  promptModifier: string; // The specific instructions added to the LLM prompt
+  emoji: string;
+  description: string;
+}
+
+export interface StyleCategory {
+  id: string;
+  label: string;
+  styles: ArtStyle[];
 }

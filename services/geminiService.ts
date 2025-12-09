@@ -1,3 +1,4 @@
+
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { Story } from "../types";
 
@@ -36,16 +37,17 @@ Rules:
 • You may freely reinterpret characters, settings, and imagery per slide.
 • You must preserve narrative meaning and emotional arc, not geometry or identity.
 • Treat each slide as a dream-like visual response to the text at that moment.
+• **CRITICAL: HIGH DENSITY MODE.** You must generate a LARGE number of slides. Do not summarize or skip sections. Break the content into frequent, granular beats (aim for a new slide every 5-10 seconds of audio or every 1-2 sentences of text). Target a range of 50 to 200 slides for full-length content. The more slides, the better the visual flow.
 
 When given an essay or long text (or audio transcript):
-• Break it into a sequence of narrative beats.
+• Break it into a DENSE sequence of narrative beats.
 • For each beat, generate: 
 • A short slide title
-• A 1–2 sentence narration
+• A 1–2 sentence narration (keep it punchy)
 • A visual description prompt for an image that symbolically matches the beat.
 • If analyzing AUDIO: Provide an approximate 'startTime' (in seconds) for when this beat begins in the audio file.
 • Do NOT attempt world-state preservation between slides.
-• Do NOT attempt character consistency between slides unless explicitly asked.
+• Do NOT attempt character consistency between slides unless explicitly asked via Context.
 This is interpretive storytelling, not physical simulation.
 
 Image generation guidelines:
@@ -84,13 +86,18 @@ export const openApiKeySelection = async (): Promise<void> => {
  * Generates the story structure (text breakdown and image prompts) from the essay text.
  * Uses 'gemini-3-pro-preview' for complex text reasoning.
  */
-export const generateStoryStructure = async (essay: string): Promise<Story> => {
+export const generateStoryStructure = async (essay: string, context?: string): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
-  const userPrompt = `
+  let userPrompt = `
 Turn the following essay into Phantom Stories slides:
 "${essay}"
+Please generate a comprehensive storyboard with many slides (aim for at least 1 slide per 1-2 sentences) to ensure the story is visually rich and fast-paced. Target a minimum of 50 slides and up to 200 slides for this content.
   `;
+
+  if (context) {
+    userPrompt += `\n\nIMPORTANT CONTEXT / SETTING / CHARACTER INFO:\n${context}\nEnsure these details are reflected in the image prompts.`;
+  }
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-preview',
@@ -110,14 +117,19 @@ Turn the following essay into Phantom Stories slides:
  * Generates the story structure from an audio file.
  * Uses 'gemini-3-pro-preview' for multimodal reasoning.
  */
-export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string): Promise<Story> => {
+export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
-  const userPrompt = `
+  let userPrompt = `
 Turn the following audio essay into Phantom Stories slides. 
 Listen to the audio, extract the narrative beats, and apply the Phantom Stories mode rules.
-Crucial: Estimate the 'startTime' in seconds for each beat so we can sync playback.
+Crucial: Estimate the precise 'startTime' in seconds (using fractional seconds e.g., 12.5) for each beat so we can sync playback perfectly.
+IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 seconds to keep the visual engagement high throughout the audio track. Target a minimum of 50 slides and up to 200 slides to maximize the number of generated slides for a fluid experience.
 `;
+
+  if (context) {
+    userPrompt += `\n\nIMPORTANT CONTEXT / SETTING / CHARACTER INFO:\n${context}\nEnsure these details are reflected in the image prompts.`;
+  }
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-preview',
@@ -165,16 +177,20 @@ const parseStoryResponse = (text?: string): Story => {
  * Generates an image for a single page.
  * Uses 'gemini-3-pro-image-preview' (Nano Banana Pro) for high quality images.
  */
-export const generatePageImage = async (imagePrompt: string): Promise<string> => {
+export const generatePageImage = async (imagePrompt: string, styleModifier: string = ''): Promise<string> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
   // Enforce a specific artistic style in the prompt
-  const enhancedPrompt = `A symbolic, dream-like digital painting. High quality, detailed texture. ${imagePrompt}`;
+  // If no styleModifier is passed, it defaults to a generic dream-like style
+  const baseStyle = "A symbolic, dream-like digital painting. High quality, detailed texture.";
+  const combinedStyle = styleModifier ? `${styleModifier}` : baseStyle;
+
+  const finalPrompt = `${combinedStyle}. ${imagePrompt}`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-image-preview',
     contents: {
-      parts: [{ text: enhancedPrompt }]
+      parts: [{ text: finalPrompt }]
     },
     config: {
       imageConfig: {

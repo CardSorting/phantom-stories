@@ -1,81 +1,108 @@
-import React, { useState } from 'react';
+
+import React, { useState, Suspense, useRef } from 'react';
 import { Story } from '../types';
 import { Button } from './Button';
 import { useAudioSync } from '../hooks/useAudioSync';
+import { useStoryNavigation } from '../hooks/useStoryNavigation';
 import { VideoExportModal } from './VideoExportModal';
+import { getStylePromptModifier } from '../data/styles/registry';
+import { AsyncPageIllustration } from './AsyncPageIllustration';
+import { ErrorBoundary } from './ErrorBoundary';
+import { formatTime } from '../utils/timeUtils';
 
 interface BookViewerProps {
   story: Story;
   onReset: () => void;
 }
 
-export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
-  const [currentPageIndex, setCurrentPageIndex] = useState(0);
+export const BookViewer: React.FC<BookViewerProps> = ({ story: initialStory, onReset }) => {
+  // We use a ref to track the story object because we might update its pages 
+  // with generated image data, but we don't necessarily need to trigger a full re-render
+  // of the viewer for that, as AsyncPageIllustration handles the visual part.
+  const storyRef = useRef<Story>(initialStory);
   const [showExportModal, setShowExportModal] = useState(false);
   
-  // Use custom hook for audio logic
+  const totalPages = storyRef.current.pages.length;
+  
+  // Custom hooks
+  const { 
+    currentPageIndex, 
+    setCurrentPageIndex, 
+    goToNext, 
+    goToPrev, 
+    isFirstPage, 
+    isLastPage 
+  } = useStoryNavigation(totalPages);
+
   const { 
     audioRef, 
     audioUrl, 
     isSyncEnabled, 
     setIsSyncEnabled, 
     syncAudioToPage 
-  } = useAudioSync(story, currentPageIndex, setCurrentPageIndex);
+  } = useAudioSync(storyRef.current, currentPageIndex, setCurrentPageIndex);
 
-  const currentPage = story.pages[currentPageIndex];
-  const totalPages = story.pages.length;
+  const currentPage = storyRef.current.pages[currentPageIndex];
+  const styleModifier = getStylePromptModifier(storyRef.current.styleId);
 
-  const goToNext = () => {
-    if (currentPageIndex < totalPages - 1) {
-      const nextIndex = currentPageIndex + 1;
-      setCurrentPageIndex(nextIndex);
-      // Trigger sync logic if enabled
-      syncAudioToPage(nextIndex);
+  const handleNext = () => {
+    const newIndex = goToNext();
+    syncAudioToPage(newIndex);
+  };
+
+  const handlePrev = () => {
+    const newIndex = goToPrev();
+    syncAudioToPage(newIndex);
+  };
+
+  const handleImageLoaded = (base64Data: string) => {
+    if (storyRef.current.pages[currentPageIndex]) {
+      storyRef.current.pages[currentPageIndex].imageData = base64Data;
     }
   };
 
-  const goToPrev = () => {
-    if (currentPageIndex > 0) {
-      const prevIndex = currentPageIndex - 1;
-      setCurrentPageIndex(prevIndex);
-      // Trigger sync logic if enabled
-      syncAudioToPage(prevIndex);
-    }
-  };
+  // Loading spinner for Suspense
+  const ImageLoader = () => (
+    <div className="absolute inset-0 flex flex-col items-center justify-center text-stone-400 bg-stone-100 z-20">
+      <div className="relative w-12 h-12 mb-4">
+        <div className="absolute inset-0 border-4 border-stone-200 rounded-full"></div>
+        <div className="absolute inset-0 border-4 border-indigo-600 rounded-full border-t-transparent animate-spin"></div>
+      </div>
+      <p className="font-medium animate-pulse text-sm">Painting...</p>
+    </div>
+  );
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] w-full max-w-5xl mx-auto px-4 py-8">
       
       {/* Header */}
       <div className="mb-8 text-center">
-        <h1 className="text-4xl md:text-5xl font-serif text-stone-800 mb-2">{story.title}</h1>
+        <h1 className="text-4xl md:text-5xl font-serif text-stone-800 mb-2">{storyRef.current.title}</h1>
         <div className="w-24 h-1 bg-indigo-600 mx-auto rounded-full opacity-20"></div>
       </div>
 
       {/* Book Container */}
       <div className="w-full bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row min-h-[600px] border border-stone-200">
         
-        {/* Left Side: Image */}
+        {/* Left Side: Image (Suspense Wrapper) */}
         <div className="w-full md:w-1/2 bg-stone-100 relative flex items-center justify-center p-6 md:p-12 overflow-hidden group">
-          <div className="absolute inset-0 bg-stone-200 animate-pulse" /> {/* Placeholder background */}
+          <div className="absolute inset-0 bg-stone-200/50" /> {/* Backdrop */}
           
-          {currentPage.imageData ? (
-            <img 
-              src={`data:image/png;base64,${currentPage.imageData}`} 
-              alt={`Illustration for page ${currentPage.pageNumber}`}
-              className="relative z-10 w-full h-auto object-cover rounded-lg shadow-md transform transition-transform duration-700 group-hover:scale-105"
-            />
-          ) : (
-            <div className="relative z-10 flex flex-col items-center justify-center text-stone-400">
-              <svg className="w-16 h-16 mb-4 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <p className="font-medium animate-pulse">Painting illustration...</p>
-            </div>
-          )}
+          <ErrorBoundary>
+            <Suspense fallback={<ImageLoader />}>
+              <AsyncPageIllustration
+                key={currentPageIndex} // Force re-render on page change to trigger suspense
+                pageIndex={currentPageIndex}
+                imagePrompt={currentPage.imagePrompt}
+                styleModifier={styleModifier}
+                onImageLoaded={handleImageLoaded}
+                cachedData={currentPage.imageData}
+              />
+            </Suspense>
+          </ErrorBoundary>
           
           {/* Page Number (Mobile) */}
-          <div className="absolute bottom-4 right-4 md:hidden bg-black/50 text-white px-3 py-1 rounded-full text-xs">
+          <div className="absolute bottom-4 right-4 md:hidden bg-black/50 text-white px-3 py-1 rounded-full text-xs z-30">
             {currentPageIndex + 1} / {totalPages}
           </div>
         </div>
@@ -101,7 +128,7 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
                    <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">Audio Essay</span>
                    {currentPage.startTime !== undefined && (
                      <span className="text-[10px] bg-indigo-200 text-indigo-800 px-1.5 py-0.5 rounded-full">
-                       {Math.floor(currentPage.startTime / 60)}:{(currentPage.startTime % 60).toFixed(0).padStart(2, '0')}
+                       {formatTime(currentPage.startTime)}
                      </span>
                    )}
                  </div>
@@ -126,12 +153,6 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
                  className="w-full h-8 accent-indigo-600" 
                  controlsList="nodownload"
                />
-               
-               {isSyncEnabled && (
-                 <p className="text-[10px] text-center text-indigo-400 mt-2">
-                   Auto-turn enabled • Navigation seeks audio
-                 </p>
-               )}
             </div>
           )}
           
@@ -141,8 +162,8 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
              </div>
              <div className="flex gap-4 ml-auto">
                <button 
-                 onClick={goToPrev}
-                 disabled={currentPageIndex === 0}
+                 onClick={handlePrev}
+                 disabled={isFirstPage}
                  className="p-3 rounded-full hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-stone-600"
                >
                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -150,8 +171,8 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
                  </svg>
                </button>
                <button 
-                 onClick={goToNext}
-                 disabled={currentPageIndex === totalPages - 1}
+                 onClick={handleNext}
+                 disabled={isLastPage}
                  className="p-3 rounded-full bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-stone-300 transition-colors shadow-lg shadow-indigo-200 disabled:shadow-none"
                >
                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -165,7 +186,7 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
 
       <div className="mt-12 flex flex-col md:flex-row gap-4 items-center">
         <Button variant="outline" onClick={onReset}>Create Another Story</Button>
-        {story.audioId && (
+        {storyRef.current.audioId && (
           <Button variant="secondary" onClick={() => setShowExportModal(true)}>
              <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -176,7 +197,7 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story, onReset }) => {
       </div>
 
       {showExportModal && (
-        <VideoExportModal story={story} onClose={() => setShowExportModal(false)} />
+        <VideoExportModal story={storyRef.current} onClose={() => setShowExportModal(false)} />
       )}
     </div>
   );

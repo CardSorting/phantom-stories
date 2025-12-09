@@ -1,27 +1,31 @@
-
-import { Story, StoryPage } from '../types';
+import { Story } from '../types';
 import { getAudio } from './storageService';
 // @ts-ignore
 import * as Mp4Muxer from 'mp4-muxer';
+import { decodeAudioBlob, processAudioTrack } from '../utils/audioProcessing';
+import { drawFrame, CANVAS_SIZE } from '../utils/canvasRenderer';
+import { ImageBufferService } from './imageBufferService';
 
-// --- Configuration ---
-const CANVAS_SIZE = 1080;
+// WebCodecs Type Declarations
+declare class AudioEncoder {
+  constructor(init: { output: (chunk: any, meta: any) => void; error: (e: any) => void });
+  state: "configured" | "closed" | "unconfigured";
+  encodeQueueSize: number;
+  configure(config: { codec: string; numberOfChannels: number; sampleRate: number; bitrate: number }): void;
+  encode(data: any): void;
+  flush(): Promise<void>;
+  close(): void;
+}
+
 const FPS = 30;
 const VIDEO_BITRATE = 6_000_000; // 6 Mbps
 const AUDIO_BITRATE = 128_000;
-const FONT_FACE = '"Crimson Pro", serif';
-const CROSSFADE_DURATION = 0.8; // seconds
 
 export type ProgressCallback = (percent: number) => void;
 
-interface RenderContext {
-  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-  story: Story;
-  images: HTMLImageElement[];
-}
-
 /**
  * Main entry point to render a story into an MP4 Blob.
+ * Optimized for long stories using buffered image loading.
  */
 export const renderStoryToVideo = async (
   story: Story, 
@@ -40,18 +44,13 @@ export const renderStoryToVideo = async (
   const audioBlob = await getAudio(story.audioId);
   if (!audioBlob) throw new Error("Audio file not found.");
 
-  // 2. Prepare Audio Context & Buffer
-  const audioCtx = new AudioContext();
-  let audioBuffer: AudioBuffer;
-  try {
-    const arrayBuffer = await audioBlob.arrayBuffer();
-    audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-  } finally {
-    await audioCtx.close();
-  }
+  onProgress(5);
 
-  // 3. Preload Images
-  const images = await preloadImages(story.pages, signal, (pct) => onProgress(pct * 0.2)); // 0-20%
+  // 2. Decode Audio
+  const audioBuffer = await decodeAudioBlob(audioBlob);
+  
+  // 3. Initialize Image Buffer
+  const imageBuffer = new ImageBufferService(story);
 
   // 4. Setup Encoders & Muxer
   const muxer = new Mp4Muxer.Muxer({
@@ -87,6 +86,8 @@ export const renderStoryToVideo = async (
       bitrate: AUDIO_BITRATE
     });
 
+    onProgress(10);
+
     // 5. Encode Audio Track
     if (signal.aborted) throw new Error("Aborted");
     processAudioTrack(audioEncoder, audioBuffer, signal);
@@ -100,7 +101,6 @@ export const renderStoryToVideo = async (
 
     const duration = audioBuffer.duration;
     const totalFrames = Math.ceil(duration * FPS);
-    const renderCtx: RenderContext = { ctx, story, images };
 
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
       if (signal.aborted) throw new Error("Aborted");
@@ -114,17 +114,40 @@ export const renderStoryToVideo = async (
       const timeInSeconds = frameIdx / FPS;
       const timestampMicro = timeInSeconds * 1_000_000;
 
-      // Draw Frame
-      drawFrame(renderCtx, timeInSeconds);
+      // Identify active page to fetch images from buffer
+      let activePageIndex = 0;
+      for (let i = 0; i < story.pages.length; i++) {
+        if ((story.pages[i].startTime || 0) <= timeInSeconds + 0.1) {
+          activePageIndex = i;
+        } else {
+          break;
+        }
+      }
+
+      // Fetch images from buffer (awaiting here allows the buffer to manage memory)
+      const currentImage = await imageBuffer.getImage(activePageIndex);
+      
+      // Look ahead for crossfade
+      let nextImage = null;
+      if (activePageIndex + 1 < story.pages.length) {
+         // Only fetch next image if we are close to transition (optimization)
+         const nextStartTime = story.pages[activePageIndex + 1].startTime;
+         if (nextStartTime && nextStartTime - timeInSeconds < 2.0) {
+             nextImage = await imageBuffer.getImage(activePageIndex + 1);
+         }
+      }
+
+      // Draw
+      drawFrame({ ctx, story, timeInSeconds, currentImage, nextImage });
 
       // Encode
       const frame = new VideoFrame(canvas, { timestamp: timestampMicro });
       videoEncoder.encode(frame, { keyFrame: frameIdx % (FPS * 2) === 0 });
       frame.close();
 
-      // Report Progress (20% -> 100%)
-      if (frameIdx % 15 === 0) {
-        onProgress(20 + (frameIdx / totalFrames) * 80);
+      // Report Progress (10% -> 100%)
+      if (frameIdx % 30 === 0) {
+        onProgress(10 + (frameIdx / totalFrames) * 90);
       }
     }
 
@@ -142,160 +165,3 @@ export const renderStoryToVideo = async (
     if (audioEncoder.state !== 'closed') audioEncoder.close();
   }
 };
-
-// --- Helper Functions ---
-
-async function preloadImages(pages: StoryPage[], signal: AbortSignal, onProgress: (pct: number) => void): Promise<HTMLImageElement[]> {
-  const images: HTMLImageElement[] = [];
-  let loaded = 0;
-  
-  for (const page of pages) {
-    if (signal.aborted) throw new Error("Aborted");
-    if (page.imageData) {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.src = `data:image/png;base64,${page.imageData}`;
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("Failed to load image"));
-      });
-      images.push(img);
-    } else {
-       // Placeholder if no image
-       images.push(new Image()); 
-    }
-    loaded++;
-    onProgress(loaded / pages.length * 100);
-  }
-  return images;
-}
-
-function processAudioTrack(audioEncoder: AudioEncoder, audioBuffer: AudioBuffer, signal: AbortSignal) {
-  const samplesPerChunk = Math.floor(audioBuffer.sampleRate / 10); // 100ms chunks
-  const totalSamples = audioBuffer.length;
-  
-  for (let offset = 0; offset < totalSamples; offset += samplesPerChunk) {
-    if (signal.aborted) return;
-    if (audioEncoder.state !== 'configured') return;
-
-    const length = Math.min(samplesPerChunk, totalSamples - offset);
-    const timestamp = (offset / audioBuffer.sampleRate) * 1_000_000;
-
-    const planarData = new Float32Array(length * audioBuffer.numberOfChannels);
-    
-    for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++) {
-      const channelData = audioBuffer.getChannelData(ch);
-      const segment = channelData.subarray(offset, offset + length);
-      planarData.set(segment, ch * length);
-    }
-
-    const audioData = new AudioData({
-      format: 'f32-planar',
-      sampleRate: audioBuffer.sampleRate,
-      numberOfFrames: length,
-      numberOfChannels: audioBuffer.numberOfChannels,
-      timestamp: timestamp,
-      data: planarData
-    });
-
-    audioEncoder.encode(audioData);
-    audioData.close();
-  }
-}
-
-function drawFrame({ ctx, story, images }: RenderContext, timeInSeconds: number) {
-  // Find active page
-  let activePageIndex = 0;
-  for (let i = 0; i < story.pages.length; i++) {
-    if ((story.pages[i].startTime || 0) <= timeInSeconds + 0.1) {
-      activePageIndex = i;
-    } else {
-      break;
-    }
-  }
-
-  const currentPage = story.pages[activePageIndex];
-  const nextPageIndex = activePageIndex + 1 < story.pages.length ? activePageIndex + 1 : -1;
-  const nextPage = nextPageIndex !== -1 ? story.pages[nextPageIndex] : null;
-
-  // Crossfade Logic
-  let alpha = 1;
-  let imageToDraw = images[activePageIndex];
-  let nextImageToDraw = nextPage ? images[nextPageIndex] : null;
-
-  if (nextPage && nextPage.startTime !== undefined) {
-      const timeUntilNext = nextPage.startTime - timeInSeconds;
-      if (timeUntilNext < CROSSFADE_DURATION && timeUntilNext > 0) {
-        alpha = 1 - (timeUntilNext / CROSSFADE_DURATION);
-      } else {
-        nextImageToDraw = null; 
-      }
-  } else {
-    nextImageToDraw = null;
-  }
-
-  // Draw Background
-  ctx.fillStyle = '#fafaf9'; // stone-50
-  ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-
-  // Helper to draw image cover
-  const drawImg = (img: HTMLImageElement, opacity: number) => {
-    if (!img.width) return;
-    ctx.globalAlpha = opacity;
-    const scale = Math.max(CANVAS_SIZE / img.width, CANVAS_SIZE / img.height);
-    const x = (CANVAS_SIZE / 2) - (img.width / 2) * scale;
-    const y = (CANVAS_SIZE / 2) - (img.height / 2) * scale;
-    ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
-  };
-
-  if (imageToDraw) drawImg(imageToDraw, 1);
-  if (nextImageToDraw && alpha > 0) drawImg(nextImageToDraw, alpha);
-  ctx.globalAlpha = 1;
-
-  // Darken bottom for text legibility
-  const gradient = ctx.createLinearGradient(0, CANVAS_SIZE * 0.6, 0, CANVAS_SIZE);
-  gradient.addColorStop(0, 'transparent');
-  gradient.addColorStop(0.8, 'rgba(0,0,0,0.8)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, CANVAS_SIZE * 0.5, CANVAS_SIZE, CANVAS_SIZE * 0.5);
-
-  // Draw Text (Title & Narration)
-  const textPage = (nextImageToDraw && alpha > 0.5) ? nextPage : currentPage;
-  
-  if (textPage) {
-      ctx.fillStyle = 'white';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      
-      // Slide Title
-      if (textPage.slideTitle) {
-        ctx.font = `italic 40px ${FONT_FACE}`;
-        ctx.fillStyle = '#fbbf24'; // amber-400
-        ctx.fillText(textPage.slideTitle, CANVAS_SIZE / 2, CANVAS_SIZE - 250);
-      }
-
-      // Narration
-      ctx.font = `50px ${FONT_FACE}`;
-      ctx.fillStyle = 'white';
-      drawWrappedText(ctx, textPage.narration, CANVAS_SIZE / 2, CANVAS_SIZE - 220, CANVAS_SIZE - 100, 60);
-  }
-}
-
-function drawWrappedText(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, lineHeight: number) {
-  const words = text.split(' ');
-  let line = '';
-
-  for (let n = 0; n < words.length; n++) {
-    const testLine = line + words[n] + ' ';
-    const metrics = ctx.measureText(testLine);
-    const testWidth = metrics.width;
-    if (testWidth > maxWidth && n > 0) {
-      ctx.fillText(line, x, y);
-      line = words[n] + ' ';
-      y += lineHeight;
-    } else {
-      line = testLine;
-    }
-  }
-  ctx.fillText(line, x, y);
-}

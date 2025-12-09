@@ -1,76 +1,30 @@
 
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Story } from '../types';
 import { Button } from './Button';
-import { renderStoryToVideo } from '../services/videoExportService';
+import { useVideoExport } from '../hooks/useVideoExport';
 
 interface VideoExportModalProps {
   story: Story;
   onClose: () => void;
 }
 
-type ExportState = 'idle' | 'preparing' | 'encoding' | 'done' | 'error';
-
 export const VideoExportModal: React.FC<VideoExportModalProps> = ({ story, onClose }) => {
-  const [exportState, setExportState] = useState<ExportState>('idle');
-  const [progress, setProgress] = useState(0);
-  const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const {
+    exportState,
+    progress,
+    recordedUrl,
+    errorMsg,
+    startExport,
+    cancelExport,
+    downloadVideo
+  } = useVideoExport(story);
 
-  useEffect(() => {
-    return () => {
-      // Cleanup on unmount
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
-    };
-  }, []);
-
-  const startExport = async () => {
-    if (exportState === 'done' && recordedUrl) {
-      downloadVideo(recordedUrl);
-      return;
+  const handleClose = () => {
+    if (exportState === 'preparing' || exportState === 'encoding') {
+        cancelExport();
     }
-
-    setExportState('preparing');
-    setProgress(0);
-    setErrorMsg(null);
-    abortControllerRef.current = new AbortController();
-
-    try {
-      const blob = await renderStoryToVideo(
-        story, 
-        abortControllerRef.current.signal,
-        (percent) => {
-          setProgress(percent);
-          if (percent > 20) setExportState('encoding');
-        }
-      );
-
-      const url = URL.createObjectURL(blob);
-      setRecordedUrl(url);
-      setExportState('done');
-      setProgress(100);
-
-    } catch (err: any) {
-      if (abortControllerRef.current?.signal.aborted) {
-        console.log("Export aborted");
-      } else {
-        console.error("Export failed", err);
-        setErrorMsg(err.message || "An unknown error occurred.");
-        setExportState('error');
-      }
-    }
-  };
-
-  const downloadVideo = (url: string) => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${story.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_story.mp4`;
-    a.click();
+    onClose();
   };
 
   return (
@@ -79,7 +33,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({ story, onClo
         
         {exportState !== 'idle' && (
           <button 
-            onClick={onClose} 
+            onClick={handleClose} 
             className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 p-2"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -107,7 +61,7 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({ story, onClo
 
           <h3 className="text-2xl font-serif font-bold text-stone-800 mb-2">
             {exportState === 'idle' && "Export to Video"}
-            {exportState === 'preparing' && "Loading Assets..."}
+            {exportState === 'preparing' && "Preparing Assets..."}
             {exportState === 'encoding' && "Rendering Video..."}
             {exportState === 'done' && "Ready to Download!"}
             {exportState === 'error' && "Export Failed"}
@@ -132,14 +86,14 @@ export const VideoExportModal: React.FC<VideoExportModalProps> = ({ story, onClo
           <div className="flex justify-center gap-3">
             {exportState === 'idle' && (
               <>
-                <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                <Button variant="secondary" onClick={handleClose}>Cancel</Button>
                 <Button onClick={startExport}>Start Rendering</Button>
               </>
             )}
 
             {exportState === 'done' && (
               <>
-                <Button variant="secondary" onClick={onClose}>Close</Button>
+                <Button variant="secondary" onClick={handleClose}>Close</Button>
                 <Button onClick={() => recordedUrl && downloadVideo(recordedUrl)}>
                   Download Again
                 </Button>
