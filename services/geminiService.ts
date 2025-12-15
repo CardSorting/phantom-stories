@@ -124,11 +124,11 @@ export const generateStoryStructureFromAudio = async (base64Audio: string, mimeT
 Turn the following audio essay into Phantom Stories slides. 
 Listen to the audio, extract the narrative beats, and apply the Phantom Stories mode rules.
 Crucial: Estimate the precise 'startTime' in seconds (using fractional seconds e.g., 12.5) for each beat so we can sync playback perfectly.
-IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 seconds to keep the visual engagement high throughout the audio track. Target a minimum of 50 slides and up to 200 slides to maximize the number of generated slides for a fluid experience.
+IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 seconds of audio to keep the visual engagement high. Target a minimum of 50 slides and up to 200 slides for a full-length file.
 `;
 
   if (context) {
-    userPrompt += `\n\nIMPORTANT CONTEXT / SETTING / CHARACTER INFO:\n${context}\nEnsure these details are reflected in the image prompts.`;
+    userPrompt += `\n\nADDITIONAL USER CONTEXT (Notes, Settings, or Transcript):\n${context}\nUse this information to inform the narrative structure, accuracy, and image prompts.`;
   }
 
   const response = await ai.models.generateContent({

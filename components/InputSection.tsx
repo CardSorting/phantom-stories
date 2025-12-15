@@ -68,6 +68,18 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
 
   const isSubmitDisabled = activeTab === 'text' ? text.trim().length <= 50 : !file;
 
+  const contextLabel = activeTab === 'text' 
+    ? "Add Character & Setting Context (Optional)" 
+    : "Add Audio Context, Notes, or Transcript (Optional)";
+
+  const contextPlaceholder = activeTab === 'text'
+    ? "E.g., The main character is a young girl in a wheelchair living in a futuristic Nairobi. The tone is hopeful and vibrant."
+    : "E.g., This recording discusses the history of coffee. Key scenes should include Ethiopian highlands and 17th century London coffee houses. (You can also paste a partial transcript here).";
+
+  const contextHelpText = activeTab === 'text'
+    ? "Use this to ensure diverse representation, specific cultural settings, or character details are included in the illustrations."
+    : "Providing a brief summary, setting details, or transcript helps the AI visualize your audio more accurately.";
+
   return (
     <div className="max-w-3xl mx-auto w-full p-4 md:p-6">
       <div className="bg-white rounded-3xl shadow-xl p-6 md:p-8 border border-stone-100">
@@ -164,7 +176,7 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                  </svg>
-                 Add Character & Setting Context (Optional)
+                 {contextLabel}
                </span>
                <svg className={`w-4 h-4 transform transition-transform ${showContext ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -175,12 +187,12 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
                <div className="mt-3 animate-fade-in">
                  <textarea
                    className="w-full h-24 p-3 rounded-lg bg-white border border-stone-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 transition-all resize-none outline-none text-sm text-stone-700 placeholder-stone-400"
-                   placeholder="E.g., The main character is a young girl in a wheelchair living in a futuristic Nairobi. The tone is hopeful and vibrant."
+                   placeholder={contextPlaceholder}
                    value={context}
                    onChange={(e) => setContext(e.target.value)}
                  />
                  <p className="text-xs text-stone-500 mt-2">
-                   Use this to ensure diverse representation, specific cultural settings, or character details are included in the illustrations.
+                   {contextHelpText}
                  </p>
                </div>
              )}
