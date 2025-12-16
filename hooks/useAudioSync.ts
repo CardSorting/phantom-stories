@@ -12,17 +12,17 @@ export const useAudioSync = (
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isSyncEnabled, setIsSyncEnabled] = useState(true);
   
-  // Track the last index we initiated a sync for, to avoid redundant state updates
-  // and dependency cycles.
+  // Track the last index we initiated a sync for to avoid redundant state updates.
   const lastSyncedIndexRef = useRef(currentPageIndex);
   
-  // Flag to prevent feedback loops (Page change -> Seek -> Time Update -> Page Change)
-  const isSeeking = useRef(false);
+  // Flag to indicate if we are currently performing a programmatic seek (clicking Next/Prev).
+  // This prevents the sync loop from reverting the page index while the audio is seeking.
+  const isProgrammaticSeek = useRef(false);
   
-  // RAF ID
+  // RequestAnimationFrame ID
   const rafRef = useRef<number | null>(null);
 
-  // Sync state with ref when it changes externally (e.g. manual navigation without sync)
+  // Sync state with ref when it changes externally (e.g. manual navigation)
   useEffect(() => {
     lastSyncedIndexRef.current = currentPageIndex;
   }, [currentPageIndex]);
@@ -52,32 +52,48 @@ export const useAudioSync = (
   // High-precision Sync Loop
   const performSync = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || !isSyncEnabled || isSeeking.current || !story.pages.length) return;
+    
+    // Guard conditions:
+    // 1. Audio must exist
+    // 2. Sync must be enabled
+    // 3. Must not be seeking programmatically (prevents fighting)
+    // 4. Story must have pages
+    if (!audio || !isSyncEnabled || isProgrammaticSeek.current || !story.pages.length) return;
+    
+    // If paused, we still sync once (handled by event listeners), but generally we don't need to loop.
+    // However, keeping the check strict on 'paused' inside the loop might be safer.
 
     const currentTime = audio.currentTime;
     
-    // Binary search could be faster for huge arrays, but linear is fine for <200 pages
-    // Optimization: Start searching from the current page index?
-    // No, because we might seek backwards. Linear scan is robust.
-    
+    // Find the page that corresponds to the current timestamp.
+    // Logic: The active page is the last page with startTime <= currentTime.
     let activeIndex = -1;
+
     for (let i = 0; i < story.pages.length; i++) {
         const pageStart = story.pages[i].startTime;
-        if (pageStart !== undefined && pageStart <= currentTime + 0.1) {
-             activeIndex = i;
-        } else if (pageStart !== undefined && pageStart > currentTime + 0.1) {
-             break; // Optimization: Pages are sorted
+        
+        // Ignore pages with no timestamp (text-only fallback)
+        if (pageStart === undefined) continue;
+
+        if (currentTime >= pageStart) {
+            activeIndex = i;
+        } else {
+            // Since pages are sorted by time, if we pass the current time, stop.
+            break;
         }
     }
 
+    // If no page matched (e.g. before first timestamp), default to 0
+    if (activeIndex === -1) activeIndex = 0;
+
     // Only trigger update if different from what we think it is
-    if (activeIndex !== -1 && activeIndex !== lastSyncedIndexRef.current) {
+    if (activeIndex !== lastSyncedIndexRef.current) {
         lastSyncedIndexRef.current = activeIndex;
         setCurrentPageIndex(activeIndex);
     }
   }, [story.pages, isSyncEnabled, setCurrentPageIndex]);
 
-  // Manage RAF Loop based on Play/Pause
+  // Event Listeners & Loop Management
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -98,41 +114,65 @@ export const useAudioSync = (
             cancelAnimationFrame(rafRef.current);
             rafRef.current = null;
         }
+        // Sync once on pause to ensure UI is accurate to the frame we stopped on
+        performSync();
+    };
+
+    const onSeeking = () => {
+      // If user is scrubbing via native controls, isProgrammaticSeek is false, so we sync immediately for responsiveness.
+      // If we called syncAudioToPage, isProgrammaticSeek is true, so we skip sync to avoid jitter.
+      if (!isProgrammaticSeek.current) {
+        performSync();
+      }
+    };
+
+    const onSeeked = () => {
+      // Seek finished. Release the lock if it was held.
+      if (isProgrammaticSeek.current) {
+        isProgrammaticSeek.current = false;
+      }
+      // Perform a final sync to snap to exact frame
+      performSync();
     };
 
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onPause);
-    // seeking event is separate, we handle isSeeking ref manually via syncAudioToPage
+    audio.addEventListener('seeking', onSeeking);
+    audio.addEventListener('seeked', onSeeked);
 
     return () => {
         audio.removeEventListener('play', onPlay);
         audio.removeEventListener('pause', onPause);
         audio.removeEventListener('ended', onPause);
+        audio.removeEventListener('seeking', onSeeking);
+        audio.removeEventListener('seeked', onSeeked);
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, [performSync]);
 
 
-  // Page -> Audio Sync (Manual Trigger)
+  // Page -> Audio Sync (Manual Trigger via UI)
   const syncAudioToPage = (pageIndex: number) => {
     const audio = audioRef.current;
     const page = story.pages[pageIndex];
 
     if (audio && isSyncEnabled && page.startTime !== undefined) {
-      isSeeking.current = true;
+      // Set lock to prevent the sync loop from overriding our manual navigation
+      isProgrammaticSeek.current = true;
       
-      // Exact seek
+      // Update local ref immediately so we know where we intend to be
+      lastSyncedIndexRef.current = pageIndex;
+      
+      // Perform the seek
       audio.currentTime = page.startTime;
       
-      // Update our local ref so the loop doesn't immediately try to change it back
-      // if the seek takes a split second to reflect in currentTime.
-      lastSyncedIndexRef.current = pageIndex;
-
-      // Release seek lock after a delay
+      // Safety timeout: In case 'seeked' event doesn't fire (rare), release lock after 1s
       setTimeout(() => {
-        isSeeking.current = false;
-      }, 500); 
+        if (isProgrammaticSeek.current) {
+            isProgrammaticSeek.current = false;
+        }
+      }, 1000);
     }
   };
 

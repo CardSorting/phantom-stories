@@ -120,15 +120,24 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
 export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
+  // Modified prompt to prioritize text over audio for content generation
   let userPrompt = `
-Turn the following audio essay into Phantom Stories slides. 
-Listen to the audio, extract the narrative beats, and apply the Phantom Stories mode rules.
+Task: Create a Phantom Stories storyboard based on the provided input.
+
+INPUT PROCESSING RULES:
+1. **Primary Content Source**: If "USER CONTEXT / TRANSCRIPT" is provided below, treat it as the **source of truth** for the narrative content ('narration') and visual descriptions ('imagePrompt').
+   - Use the text to drive the image generation prompts. 
+   - Do NOT analyze the audio itself for visual cues (e.g. background sounds) if text is present. 
+2. **Audio Role**: Use the audio file primarily to extract the 'startTime' timestamps for the beats found in the text.
+   - Align the narrative beats to the audio timeline.
+   - If no text context is provided, fall back to transcribing the audio for content.
+
 Crucial: Estimate the precise 'startTime' in seconds (using fractional seconds e.g., 12.5) for each beat so we can sync playback perfectly.
-IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 seconds of audio to keep the visual engagement high. Target a minimum of 50 slides and up to 200 slides for a full-length file.
+IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 seconds of audio. Target a minimum of 50 slides and up to 200 slides for a full-length file.
 `;
 
   if (context) {
-    userPrompt += `\n\nADDITIONAL USER CONTEXT (Notes, Settings, or Transcript):\n${context}\nUse this information to inform the narrative structure, accuracy, and image prompts.`;
+    userPrompt += `\n\nUSER CONTEXT / TRANSCRIPT:\n${context}\n\nUse the text above as the primary source for the story content and image prompts.`;
   }
 
   const response = await ai.models.generateContent({
