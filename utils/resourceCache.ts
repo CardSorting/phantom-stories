@@ -46,9 +46,29 @@ export const writeResource = (key: string, value: any) => {
 };
 
 /**
+ * Manually injects a promise into the cache. 
+ * Used when a background process (like a queue) initiates a fetch.
+ */
+export const writePromise = (key: string, promise: Promise<any>) => {
+  cache.set(key, { status: 'pending', promise });
+  promise.then(
+    (value) => cache.set(key, { status: 'resolved', value }),
+    (error) => cache.set(key, { status: 'rejected', error })
+  );
+};
+
+/**
  * Checks if a resource is already resolved
  */
 export const getCachedResource = (key: string): any | undefined => {
   const record = cache.get(key);
   return record?.status === 'resolved' ? record.value : undefined;
+};
+
+/**
+ * Checks the status of a resource key.
+ */
+export const getResourceStatus = (key: string): 'pending' | 'resolved' | 'rejected' | 'missing' => {
+  const record = cache.get(key);
+  return record ? record.status : 'missing';
 };

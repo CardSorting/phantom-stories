@@ -1,7 +1,9 @@
 
 import React, { useEffect } from 'react';
-import { readResource } from '../utils/resourceCache';
+import { readResource, writePromise } from '../utils/resourceCache';
 import { generatePageImage } from '../services/geminiService';
+import { imageQueue } from '../services/imageGenerationQueue';
+import { getImageCacheKey } from '../hooks/useImagePreloader';
 
 interface AsyncPageIllustrationProps {
   pageIndex: number;
@@ -18,19 +20,21 @@ export const AsyncPageIllustration: React.FC<AsyncPageIllustrationProps> = ({
   onImageLoaded,
   cachedData
 }) => {
-  // Create a unique key for the cache based on prompt and style
-  // We use pageIndex to ensure uniqueness if prompts are identical
-  const cacheKey = `img-${pageIndex}-${imagePrompt.substring(0, 32)}`;
+  const cacheKey = getImageCacheKey(pageIndex, imagePrompt);
 
-  // If data was passed in (e.g. from previous generation), use it, otherwise suspend
   const fetcher = async () => {
+    // If we have data prop, return it immediately
     if (cachedData) return cachedData;
-    return await generatePageImage(imagePrompt, styleModifier);
+
+    // Use the queue with HIGH priority (100) since this is the active view
+    return imageQueue.enqueue(cacheKey, async () => {
+      return await generatePageImage(imagePrompt, styleModifier);
+    }, 100);
   };
 
+  // readResource will suspend if the key is pending (set by useImagePreloader or this component)
   const imageData = readResource<string>(cacheKey, fetcher);
 
-  // Effect to notify parent when data is available (to update story state for export)
   useEffect(() => {
     if (imageData && imageData !== cachedData) {
       onImageLoaded(imageData);
