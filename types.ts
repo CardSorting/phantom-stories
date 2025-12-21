@@ -14,7 +14,7 @@ export interface Story {
   title: string;
   pages: StoryPage[];
   audioId?: string; // Reference to IndexedDB key
-  styleId?: string; // Track which style was used
+  styleIds?: string[]; // Track which styles were used (Array for combinations)
 }
 
 export enum AppState {

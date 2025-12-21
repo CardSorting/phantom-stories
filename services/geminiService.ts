@@ -57,6 +57,16 @@ Image generation guidelines:
 • Visual drift is a feature, not a bug.
 `;
 
+const HR_TONE_INSTRUCTION = `
+SPECIAL TONE INSTRUCTION: 
+The user has requested "HR Tone". 
+- Narration: Calm, steady, informational, low emotional intensity, neutral, and reassuring.
+- Style: Like internal corporate training or onboarding. Pacing must be even. No urgency, no persuasion, no hype.
+- Content: Present ideas as ambient context rather than instructions.
+- Mood: Educational, optional, and mildly soporific.
+Ensure the 'narration' field reflects this specific tone throughout the story.
+`;
+
 // --- API HELPERS ---
 
 /**
@@ -86,7 +96,7 @@ export const openApiKeySelection = async (): Promise<void> => {
  * Generates the story structure (text breakdown and image prompts) from the essay text.
  * Uses 'gemini-3-pro-preview' for complex text reasoning.
  */
-export const generateStoryStructure = async (essay: string, context?: string): Promise<Story> => {
+export const generateStoryStructure = async (essay: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
   let userPrompt = `
@@ -99,11 +109,17 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
     userPrompt += `\n\nIMPORTANT CONTEXT / SETTING / CHARACTER INFO:\n${context}\nEnsure these details are reflected in the image prompts.`;
   }
 
+  let systemInstruction = PHANTOM_STORIES_SYSTEM_INSTRUCTION;
+  // Check if 'hr-tone' is among the selected styles
+  if (styleIds && styleIds.includes('hr-tone')) {
+    systemInstruction += HR_TONE_INSTRUCTION;
+  }
+
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-preview',
     contents: userPrompt,
     config: {
-      systemInstruction: PHANTOM_STORIES_SYSTEM_INSTRUCTION,
+      systemInstruction: systemInstruction,
       responseMimeType: "application/json",
       responseSchema: STORY_SCHEMA,
       thinkingConfig: { thinkingBudget: 2048 } 
@@ -117,7 +133,7 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
  * Generates the story structure from an audio file.
  * Uses 'gemini-3-pro-preview' for multimodal reasoning.
  */
-export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string): Promise<Story> => {
+export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
   // Modified prompt to prioritize text over audio for content generation
@@ -140,6 +156,12 @@ IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 sec
     userPrompt += `\n\nUSER CONTEXT / TRANSCRIPT:\n${context}\n\nUse the text above as the primary source for the story content and image prompts.`;
   }
 
+  let systemInstruction = PHANTOM_STORIES_SYSTEM_INSTRUCTION;
+  // Check if 'hr-tone' is among the selected styles
+  if (styleIds && styleIds.includes('hr-tone')) {
+    systemInstruction += HR_TONE_INSTRUCTION;
+  }
+
   const response = await ai.models.generateContent({
     model: 'gemini-3-pro-preview',
     contents: {
@@ -154,7 +176,7 @@ IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 sec
       ]
     },
     config: {
-      systemInstruction: PHANTOM_STORIES_SYSTEM_INSTRUCTION,
+      systemInstruction: systemInstruction,
       responseMimeType: "application/json",
       responseSchema: STORY_SCHEMA,
       thinkingConfig: { thinkingBudget: 2048 }

@@ -15,7 +15,7 @@ export class ImageBufferService {
   private readonly WINDOW_SIZE = 4; // Number of images to look ahead
 
   constructor(private story: Story) {
-    this.styleModifier = getStylePromptModifier(story.styleId);
+    this.styleModifier = getStylePromptModifier(story.styleIds);
   }
 
   /**

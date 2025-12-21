@@ -17,7 +17,7 @@ interface GenerateInput {
   data: string;
   mimeType?: string;
   file?: File;
-  styleId?: string;
+  styleIds?: string[];
   context?: string;
 }
 
@@ -54,14 +54,14 @@ export const useStoryGeneration = (initialState: AppState = AppState.INPUT) => {
       
       if (input.type === 'audio') {
          if (!input.mimeType) throw new Error("Audio type missing");
-         generatedStory = await generateStoryStructureFromAudio(input.data, input.mimeType, input.context);
+         generatedStory = await generateStoryStructureFromAudio(input.data, input.mimeType, input.context, input.styleIds);
       } else {
-         generatedStory = await generateStoryStructure(input.data, input.context);
+         generatedStory = await generateStoryStructure(input.data, input.context, input.styleIds);
       }
 
       // Attach metadata
       if (audioId) generatedStory.audioId = audioId;
-      if (input.styleId) generatedStory.styleId = input.styleId;
+      if (input.styleIds) generatedStory.styleIds = input.styleIds;
 
       // Step 2: Update State & Transition
       setState({

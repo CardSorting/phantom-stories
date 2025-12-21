@@ -1,21 +1,60 @@
 
 import React, { useState } from 'react';
-import { STYLE_CATEGORIES } from '../data/styles/registry';
+import { STYLE_CATEGORIES, getStyleById } from '../data/styles/registry';
 
 interface StyleSelectorProps {
-  selectedStyleId: string | undefined;
-  onSelect: (id: string) => void;
+  selectedStyleIds: string[];
+  onSelect: (ids: string[]) => void;
 }
 
-export const StyleSelector: React.FC<StyleSelectorProps> = ({ selectedStyleId, onSelect }) => {
+export const StyleSelector: React.FC<StyleSelectorProps> = ({ selectedStyleIds, onSelect }) => {
   const [activeCategory, setActiveCategory] = useState(STYLE_CATEGORIES[0].id);
+
+  const toggleStyle = (id: string) => {
+    if (selectedStyleIds.includes(id)) {
+      // Deselect (unless it's the last one, to avoid empty state, or allow empty?)
+      // Let's allow empty for a moment but the parent usually defaults.
+      // Actually let's enforce at least one.
+      if (selectedStyleIds.length > 1) {
+        onSelect(selectedStyleIds.filter(s => s !== id));
+      }
+    } else {
+      // Select (Limit to 3)
+      if (selectedStyleIds.length < 3) {
+        onSelect([...selectedStyleIds, id]);
+      } else {
+        // Optional: Replace the last one or just do nothing?
+        // Let's replace the last one (FIFO-ish behavior or just block).
+        // Let's just block/shake or maybe pop the first one?
+        // "Shift" behavior: Remove first, add new.
+        const [, ...rest] = selectedStyleIds;
+        onSelect([...rest, id]);
+      }
+    }
+  };
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <label className="block text-sm font-medium text-stone-700">
-          Choose Art Style
+          Choose Art Styles <span className="text-stone-400 font-normal ml-1">(Combine up to 3)</span>
         </label>
+        
+        {selectedStyleIds.length > 0 && (
+          <div className="flex gap-2 text-xs">
+            {selectedStyleIds.map(id => (
+              <span key={id} className="bg-indigo-100 text-indigo-700 px-2 py-1 rounded-full flex items-center">
+                {getStyleById(id)?.emoji} {getStyleById(id)?.label}
+                <button 
+                  onClick={(e) => { e.stopPropagation(); toggleStyle(id); }}
+                  className="ml-1 hover:text-indigo-900"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Category Tabs */}
@@ -39,12 +78,15 @@ export const StyleSelector: React.FC<StyleSelectorProps> = ({ selectedStyleId, o
       {/* Style Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {STYLE_CATEGORIES.find(c => c.id === activeCategory)?.styles.map((style) => {
-          const isSelected = selectedStyleId === style.id;
+          const isSelected = selectedStyleIds.includes(style.id);
+          // Check order index
+          const selectionIndex = selectedStyleIds.indexOf(style.id);
+          
           return (
             <button
               key={style.id}
               type="button"
-              onClick={() => onSelect(style.id)}
+              onClick={() => toggleStyle(style.id)}
               className={`relative flex flex-col items-start p-3 rounded-xl border-2 transition-all text-left group ${
                 isSelected
                   ? 'border-indigo-600 bg-indigo-50 shadow-sm'
@@ -60,10 +102,8 @@ export const StyleSelector: React.FC<StyleSelectorProps> = ({ selectedStyleId, o
               </span>
               
               {isSelected && (
-                <div className="absolute top-2 right-2 text-indigo-600">
-                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
+                <div className="absolute top-2 right-2 flex items-center justify-center w-6 h-6 bg-indigo-600 text-white text-xs font-bold rounded-full shadow-sm">
+                  {selectionIndex + 1}
                 </div>
               )}
             </button>

@@ -49,7 +49,7 @@ export const BookViewer: React.FC<BookViewerProps> = ({ story: initialStory, onR
   useImagePreloader(storyRef.current, currentPageIndex);
 
   const currentPage = storyRef.current.pages[currentPageIndex];
-  const styleModifier = getStylePromptModifier(storyRef.current.styleId);
+  const styleModifier = getStylePromptModifier(storyRef.current.styleIds);
 
   const handleNext = () => {
     const newIndex = goToNext();

@@ -40,7 +40,7 @@ export const exportStoryToZip = async (
     onProgress: (percent: number) => void
 ): Promise<Blob> => {
     const zip = new JSZip();
-    const styleModifier = getStylePromptModifier(story.styleId);
+    const styleModifier = getStylePromptModifier(story.styleIds);
     
     // PDF Setup (A4-ish but 3:4 ratio)
     // 3:4 ratio. 1200x1600pts is big. Let's use points.

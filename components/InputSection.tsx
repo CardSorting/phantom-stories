@@ -11,7 +11,7 @@ interface InputSectionProps {
     data: string; 
     mimeType?: string; 
     file?: File; 
-    styleId?: string;
+    styleIds?: string[];
     context?: string;
   }) => void;
   isLoading: boolean;
@@ -24,7 +24,7 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
   const [text, setText] = useState('');
   const [context, setContext] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  const [selectedStyleId, setSelectedStyleId] = useState(DEFAULT_STYLE_ID);
+  const [selectedStyleIds, setSelectedStyleIds] = useState<string[]>([DEFAULT_STYLE_ID]);
   const [showContext, setShowContext] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   
@@ -38,7 +38,7 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
         onSubmit({ 
           type: 'text', 
           data: text, 
-          styleId: selectedStyleId,
+          styleIds: selectedStyleIds,
           context: context.trim() 
         });
       }
@@ -51,7 +51,7 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
             data: base64Data, 
             mimeType: file.type,
             file: file,
-            styleId: selectedStyleId,
+            styleIds: selectedStyleIds,
             context: context.trim()
           });
         } catch (error) {
@@ -236,8 +236,8 @@ export const InputSection: React.FC<InputSectionProps> = ({ onSubmit, isLoading 
           {/* Style Selector */}
           <div className="pt-4 border-t border-stone-100">
             <StyleSelector 
-              selectedStyleId={selectedStyleId} 
-              onSelect={setSelectedStyleId} 
+              selectedStyleIds={selectedStyleIds} 
+              onSelect={setSelectedStyleIds} 
             />
           </div>
 

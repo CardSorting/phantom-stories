@@ -12,7 +12,7 @@ export const getImageCacheKey = (pageIndex: number, prompt: string) =>
 
 export const useImagePreloader = (story: Story, currentPageIndex: number) => {
   const storyRef = useRef(story);
-  const styleModifier = getStylePromptModifier(story.styleId);
+  const styleModifier = getStylePromptModifier(story.styleIds);
 
   // Keep ref updated
   useEffect(() => {

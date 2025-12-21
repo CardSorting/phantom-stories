@@ -1,3 +1,4 @@
+
 import { ArtStyle, StyleCategory } from "./types";
 import { 
   animeCategory, 
@@ -5,7 +6,9 @@ import {
   globalCategory, 
   digitalCategory, 
   traditionalCategory, 
-  photographyCategory 
+  photographyCategory,
+  corporateCategory,
+  actionsCategory
 } from "./categories";
 
 export const STYLE_CATEGORIES: StyleCategory[] = [
@@ -14,7 +17,9 @@ export const STYLE_CATEGORIES: StyleCategory[] = [
   globalCategory,
   digitalCategory,
   traditionalCategory,
-  photographyCategory
+  photographyCategory,
+  corporateCategory,
+  actionsCategory
 ];
 
 export const DEFAULT_STYLE_ID = 'dream-digital';
@@ -31,9 +36,16 @@ export const getStyleById = (id: string): ArtStyle | undefined => {
 };
 
 /**
- * Returns the prompt modifier for a given style ID, or the default if not found.
+ * Returns the combined prompt modifier for a given style ID or array of IDs.
  */
-export const getStylePromptModifier = (id?: string): string => {
-  const style = getStyleById(id || DEFAULT_STYLE_ID);
-  return style ? style.promptModifier : '';
+export const getStylePromptModifier = (ids?: string[] | string): string => {
+  if (!ids) return getStyleById(DEFAULT_STYLE_ID)?.promptModifier || '';
+  
+  const idArray = Array.isArray(ids) ? ids : [ids];
+  if (idArray.length === 0) return getStyleById(DEFAULT_STYLE_ID)?.promptModifier || '';
+
+  return idArray
+    .map(id => getStyleById(id)?.promptModifier || '')
+    .filter(Boolean)
+    .join('. ');
 };
