@@ -49,7 +49,7 @@ const App: React.FC = () => {
             <span className="font-serif font-bold text-xl tracking-tight text-stone-800">Storybook Weaver</span>
           </div>
           <div className="text-xs font-medium bg-indigo-50 text-indigo-700 px-2 py-1 rounded border border-indigo-100">
-            Gemini 3 Pro Preview
+            Gemini 3 Flash & 2.5 Flash Image
           </div>
         </div>
       </nav>
@@ -99,7 +99,7 @@ const App: React.FC = () => {
 
       {/* Footer */}
       <footer className="w-full py-6 text-center text-stone-400 text-sm border-t border-stone-200 bg-white">
-        <p>Powered by Google Gemini 3 Pro & Nano Banana Pro</p>
+        <p>Powered by Google Gemini 3 Flash & Nano Banana (Flash Image)</p>
       </footer>
     </div>
   );

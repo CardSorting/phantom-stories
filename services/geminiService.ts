@@ -94,7 +94,7 @@ export const openApiKeySelection = async (): Promise<void> => {
 
 /**
  * Generates the story structure (text breakdown and image prompts) from the essay text.
- * Uses 'gemini-3-pro-preview' for complex text reasoning.
+ * Uses 'gemini-3-flash-preview' for fast text reasoning.
  */
 export const generateStoryStructure = async (essay: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -116,7 +116,7 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
   }
 
   const response = await ai.models.generateContent({
-    model: 'gemini-3-pro-preview',
+    model: 'gemini-3-flash-preview',
     contents: userPrompt,
     config: {
       systemInstruction: systemInstruction,
@@ -131,7 +131,7 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
 
 /**
  * Generates the story structure from an audio file.
- * Uses 'gemini-3-pro-preview' for multimodal reasoning.
+ * Uses 'gemini-3-flash-preview' for multimodal reasoning.
  */
 export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -163,7 +163,7 @@ IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 sec
   }
 
   const response = await ai.models.generateContent({
-    model: 'gemini-3-pro-preview',
+    model: 'gemini-3-flash-preview',
     contents: {
       parts: [
         {
@@ -206,7 +206,7 @@ const parseStoryResponse = (text?: string): Story => {
 
 /**
  * Generates an image for a single page.
- * Uses 'gemini-3-pro-image-preview' (Nano Banana Pro) for high quality images.
+ * Uses 'gemini-2.5-flash-image' (Nano Banana) for fast image generation.
  */
 export const generatePageImage = async (imagePrompt: string, styleModifier: string = ''): Promise<string> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -219,14 +219,14 @@ export const generatePageImage = async (imagePrompt: string, styleModifier: stri
   const finalPrompt = `${combinedStyle}. ${imagePrompt}`;
 
   const response = await ai.models.generateContent({
-    model: 'gemini-3-pro-image-preview',
+    model: 'gemini-2.5-flash-image',
     contents: {
       parts: [{ text: finalPrompt }]
     },
     config: {
       imageConfig: {
         aspectRatio: "1:1", // Square for storybook
-        imageSize: "1K"
+        // imageSize: "1K" // Not supported on gemini-2.5-flash-image
       }
     }
   });
