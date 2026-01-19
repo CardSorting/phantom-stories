@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { Button } from './Button';
 import { openApiKeySelection } from '../services/geminiService';
@@ -33,7 +32,7 @@ export const ApiSelectionModal: React.FC<ApiSelectionModalProps> = ({ onSuccess 
         </div>
         <h2 className="text-2xl font-serif font-bold text-stone-800 mb-3">Connect Google Cloud</h2>
         <p className="text-stone-600 mb-6 leading-relaxed">
-          To use the advanced <strong>Gemini 2.5 Flash Image</strong> model, please connect a Google Cloud Project.
+          To use the high-quality <strong>Gemini 3 Pro Image</strong> model ("Nano Banana Pro"), you must connect a paid Google Cloud Project.
         </p>
         
         <div className="flex flex-col gap-3">

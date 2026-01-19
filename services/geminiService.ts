@@ -1,4 +1,3 @@
-
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { Story } from "../types";
 
@@ -43,7 +42,7 @@ When given an essay or long text (or audio transcript):
 • Break it into a DENSE sequence of narrative beats.
 • For each beat, generate: 
 • A short slide title
-• A 1–2 sentence narration (keep it punchy)
+• A 1 or 2 sentence narration (keep it punchy)
 • A visual description prompt for an image that symbolically matches the beat.
 • If analyzing AUDIO: Provide an approximate 'startTime' (in seconds) for when this beat begins in the audio file.
 • Do NOT attempt world-state preservation between slides.
@@ -94,7 +93,7 @@ export const openApiKeySelection = async (): Promise<void> => {
 
 /**
  * Generates the story structure (text breakdown and image prompts) from the essay text.
- * Uses 'gemini-3-flash-preview' for fast text reasoning.
+ * Uses 'gemini-3-pro-preview' for advanced text reasoning.
  */
 export const generateStoryStructure = async (essay: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -116,13 +115,13 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
   }
 
   const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
+    model: 'gemini-3-pro-preview',
     contents: userPrompt,
     config: {
       systemInstruction: systemInstruction,
       responseMimeType: "application/json",
       responseSchema: STORY_SCHEMA,
-      thinkingConfig: { thinkingBudget: 2048 } 
+      thinkingConfig: { thinkingBudget: 8192 } 
     }
   });
 
@@ -131,7 +130,7 @@ Please generate a comprehensive storyboard with many slides (aim for at least 1 
 
 /**
  * Generates the story structure from an audio file.
- * Uses 'gemini-3-flash-preview' for multimodal reasoning.
+ * Uses 'gemini-3-pro-preview' for multimodal reasoning.
  */
 export const generateStoryStructureFromAudio = async (base64Audio: string, mimeType: string, context?: string, styleIds?: string[]): Promise<Story> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -163,7 +162,7 @@ IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 sec
   }
 
   const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
+    model: 'gemini-3-pro-preview',
     contents: {
       parts: [
         {
@@ -179,7 +178,7 @@ IMPORTANT: Generate a high density of slides. Aim for a new slide every 5-10 sec
       systemInstruction: systemInstruction,
       responseMimeType: "application/json",
       responseSchema: STORY_SCHEMA,
-      thinkingConfig: { thinkingBudget: 2048 }
+      thinkingConfig: { thinkingBudget: 8192 }
     }
   });
 
@@ -206,7 +205,7 @@ const parseStoryResponse = (text?: string): Story => {
 
 /**
  * Generates an image for a single page.
- * Uses 'gemini-2.5-flash-image' (Nano Banana) for fast image generation.
+ * Uses 'gemini-3-pro-image-preview' (Nano Banana Pro) for high quality images.
  */
 export const generatePageImage = async (imagePrompt: string, styleModifier: string = ''): Promise<string> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -218,25 +217,39 @@ export const generatePageImage = async (imagePrompt: string, styleModifier: stri
 
   const finalPrompt = `${combinedStyle}. ${imagePrompt}`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-image',
-    contents: {
-      parts: [{ text: finalPrompt }]
-    },
-    config: {
-      imageConfig: {
-        aspectRatio: "1:1", // Square for storybook
-        // imageSize: "1K" // Not supported on gemini-2.5-flash-image
+  // Add timeout to prevent hanging queue
+  const timeoutMs = 45000; // 45 seconds
+  const timeoutPromise = new Promise<never>((_, reject) => 
+    setTimeout(() => reject(new Error("Image generation timed out")), timeoutMs)
+  );
+
+  try {
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model: 'gemini-3-pro-image-preview',
+        contents: {
+          parts: [{ text: finalPrompt }]
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: "1:1", // Square for storybook
+            imageSize: "1K"
+          }
+        }
+      }),
+      timeoutPromise
+    ]);
+
+    // Extract image
+    for (const part of response.candidates?.[0]?.content?.parts || []) {
+      if (part.inlineData) {
+        return part.inlineData.data;
       }
     }
-  });
 
-  // Extract image
-  for (const part of response.candidates?.[0]?.content?.parts || []) {
-    if (part.inlineData) {
-      return part.inlineData.data;
-    }
+    throw new Error("No image generated.");
+  } catch (e) {
+    console.error("Image generation failed:", e);
+    throw e;
   }
-
-  throw new Error("No image generated.");
 };

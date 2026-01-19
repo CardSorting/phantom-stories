@@ -1,5 +1,4 @@
-
-import { getResourceStatus, writePromise, getCachedResource } from "../utils/resourceCache";
+import { getResourceStatus, getCachedResource } from "../utils/resourceCache";
 
 type Task = () => Promise<string>;
 
@@ -16,7 +15,8 @@ const CONCURRENCY_LIMIT = 3;
 class ImageQueueService {
   private queue: QueueItem[] = [];
   private activeCount = 0;
-  private processedKeys = new Set<string>();
+  // Map key to the promise to ensure we never enqueue duplicates
+  private pendingPromises = new Map<string, Promise<string>>();
 
   /**
    * Enqueues a task. If the key is already being processed or cached, it returns the existing promise/value.
@@ -27,35 +27,29 @@ class ImageQueueService {
     const cached = getCachedResource(key);
     if (cached) return Promise.resolve(cached);
 
-    // 2. Check if we already have a pending promise for this key in the cache (handled by writePromise external logic usually, but let's check queue)
-    // Actually, we rely on the caller to check cache status usually, but we enforce it here.
-    if (this.processedKeys.has(key)) {
-       // If it's processed but not in cache yet, it must be running.
-       // We don't have easy access to the running promise here unless we store it.
-       // For simplicity, if we blindly re-enqueue, the cache writes might conflict.
-       // Strategy: The queue manages execution. The Cache manages state.
-       // We will allow re-enqueueing only if not currently active? 
-       // Better: Search queue for existing item and update priority.
+    // 2. Check if we already have a pending promise for this key
+    if (this.pendingPromises.has(key)) {
+       // If it is in the queue waiting, we can update its priority
        const existingIdx = this.queue.findIndex(item => item.key === key);
        if (existingIdx !== -1) {
-         // Update priority if new one is higher
          if (priority > this.queue[existingIdx].priority) {
            this.queue[existingIdx].priority = priority;
            this.sortQueue();
          }
-         // We can't return the original promise easily here without storing it.
-         // But `readResource` calls this. `readResource` expects a promise.
-         // We create a new promise that hooks into the same execution? No, simpler to just let it ride.
-         // If `readResource` calls this, it means it's NOT in cache.
        }
+       // Return the existing promise (singleton per key)
+       return this.pendingPromises.get(key)!;
     }
 
-    return new Promise<string>((resolve, reject) => {
+    // 3. Create new Queue Item
+    const promise = new Promise<string>((resolve, reject) => {
       this.queue.push({ key, task, priority, resolve, reject });
-      this.processedKeys.add(key);
       this.sortQueue();
       this.processNext();
     });
+
+    this.pendingPromises.set(key, promise);
+    return promise;
   }
 
   /**
@@ -85,6 +79,7 @@ class ImageQueueService {
     const status = getResourceStatus(item.key);
     if (status === 'resolved') {
       item.resolve(getCachedResource(item.key));
+      this.pendingPromises.delete(item.key);
       this.processNext();
       return;
     }
@@ -98,7 +93,7 @@ class ImageQueueService {
       item.reject(error);
     } finally {
       this.activeCount--;
-      this.processedKeys.delete(item.key); // Allow retry if needed later
+      this.pendingPromises.delete(item.key);
       this.processNext();
     }
   }
